@@ -1,0 +1,11 @@
+node_modules/
+dist/
+public/
+.env
+*.log
+
+# AI provider config (real API keys). Lives on a docker volume by default; this
+# covers the case where an operator points PROVIDERS_FILE into the repo anyway.
+providers.json
+data/
+*.harness-backup

@@ -1,0 +1,127 @@
+name: harness-lungwan
+
+services:
+  # ── Narrowly scoped Docker API proxy ──────────────────────────────────
+  # Only harness-web talks to this, on a private network. Never publish 2375.
+  #
+  # Built from ./proxy/Dockerfile: upstream + an explicit deny overlay.
+  # Upstream ALONE cannot block container creation once POST=1 & CONTAINERS=1
+  # are set — and both are required for `docker exec`. See proxy/deny-overlay.cfg
+  # and docs/SECURITY.md §2.
+  docker-proxy:
+    build:
+      context: ./
+      dockerfile: proxy/Dockerfile
+    restart: unless-stopped
+    environment:
+      # Required for the terminal feature.
+      CONTAINERS: "1"
+      EXEC: "1"
+      # POST is a GLOBAL gate in the proxy's HAProxy ruleset, not per-path.
+      # docker exec needs POST, so this cannot be 0. Container creation is
+      # blocked by the deny overlay baked into the image, not by this variable.
+      POST: "1"
+      # Proxy defaults (harmless, needed for health):
+      PING: "1"
+      VERSION: "1"
+      EVENTS: "1"
+      # Everything else stays revoked.
+      AUTH: "0"
+      BUILD: "0"
+      COMMIT: "0"
+      CONFIGS: "0"
+      DISTRIBUTION: "0"
+      IMAGES: "0"
+      INFO: "0"
+      NETWORKS: "0"
+      NODES: "0"
+      PLUGINS: "0"
+      SECRETS: "0"
+      SERVICES: "0"
+      SESSION: "0"
+      SWARM: "0"
+      SYSTEM: "0"
+      TASKS: "0"
+      VOLUMES: "0"
+      # Auto-provision (start stopped containers) needs container start.
+      # Still no create/delete: the deny overlay keeps POST /containers/create
+      # blocked regardless of this flag.
+      ALLOW_START: "1"
+      ALLOW_STOP: "0"
+      ALLOW_RESTARTS: "0"
+      ALLOW_PAUSE: "0"
+      ALLOW_UNPAUSE: "0"
+      # Destructive image/volume/network verbs are blocked by the overlay.
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - harness-internal
+    security_opt:
+      - no-new-privileges:true
+    # No ports: — intentionally unreachable from the host.
+
+  # ── Web console. Contains NO AI, NO pi binary, NO model credentials ──
+  harness-web:
+    build:
+      context: ./
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      - docker-proxy
+    environment:
+      PORT: "2001"
+      # Always the proxy — never the unix socket (SECURITY G5).
+      DOCKER_HOST: "tcp://docker-proxy:2375"
+      # Allowlist. The ONLY source of container identity (SECURITY G1).
+      TARGET_CONTAINERS: "${TARGET_CONTAINERS:-ai-sandbox}"
+      # Start stopped target containers on boot (0 to disable).
+      AUTO_PROVISION: "${AUTO_PROVISION:-1}"
+      # The chat runs its own `pi --mode rpc` inside the target container.
+      # See docs/CHAT.md.
+      CHAT_PI_ARGS: "${CHAT_PI_ARGS:---mode rpc --session-id webchat}"
+      PI_BIN: "${PI_BIN:-pi}"
+      CHAT_IDLE_MS: "${CHAT_IDLE_MS:-900000}"
+      # Installs the git-approval extension into each target container.
+      GIT_GUARD: "${GIT_GUARD:-1}"
+      GIT_SCAN_DEPTH: "${GIT_SCAN_DEPTH:-3}"
+      LOG_LEVEL: "${LOG_LEVEL:-info}"
+      # ── AI proxy ──────────────────────────────────────────────────────
+      # Real API keys live ONLY here, in a 0600 file on a volume. Containers
+      # receive a placeholder token via models.json. See docs/AI-PROXY.md.
+      PROVIDERS_FILE: "/data/providers.json"
+      # How a target container reaches this proxy. Must match the network
+      # wiring you choose in docs/AI-PROXY.md § Network.
+      AI_PROXY_BASE_URL: "${AI_PROXY_BASE_URL:-http://harness-web:2001}"
+    ports:
+      # Bound to loopback only. See docs/OPEN-QUESTIONS.md Q4 before changing.
+      - "127.0.0.1:2001:2001"
+    networks:
+      - harness-internal
+      # Shared network the target containers also join, so they can reach
+      # http://harness-web:2001 by name (docs/AI-PROXY.md § Network).
+      - harness-net
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      # Provider config + placeholder tokens. Never a bind mount into a target
+      # container, and never inside the repo (so it cannot be committed).
+      - harness-data:/data
+    user: "1001:1001"
+
+networks:
+  harness-internal:
+    driver: bridge
+  # Fixed name so the command to attach a target container is stable and does
+  # not depend on the compose project name:
+  #   docker network connect harness-net <container>
+  harness-net:
+    name: harness-net
+    driver: bridge
+
+volumes:
+  harness-data:
