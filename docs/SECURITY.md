@@ -78,7 +78,7 @@ Net effect:
 
 | Path | Upstream alone | With overlay |
 |---|---|---|
-| `POST /containers/create` | **allowed** | denied |
+| `POST /containers/create` | **allowed** | denied **unless** `?name=harness-ws-*` (§2.5) |
 | `DELETE /containers/{id}` | **allowed** | denied |
 | `POST /containers/{id}/kill` | **allowed** | denied |
 | `POST /containers/{id}/exec` | allowed | allowed |
@@ -87,6 +87,51 @@ Net effect:
 
 Regression test: `python3 proxy/test_overlay.py` — 12 deny + 8 allow assertions, runs
 without Docker.
+
+### 2.5 Relaxation — managed workspaces (`harness-ws-*`)
+
+The operator wanted to create project containers from the web instead of by hand.
+That is the only reason the harness is allowed to *create* anything, and it is
+scoped by a **namespace enforced in the proxy**, not by trusting the app:
+
+```haproxy
+# proxy/allow-workspaces.cfg — injected BEFORE the global method gate
+http-request allow if { url -m reg ... /containers/create\?.*name=harness-ws-[a-z0-9-]+ }
+http-request allow if { path -m reg ... /containers/harness-ws-[a-z0-9-]+/(start|stop)$ }
+http-request allow if METH_DELETE { path -m reg ... /containers/harness-ws-[a-z0-9-]+$ }
+http-request allow if METH_DELETE { path -m reg ... /volumes/harness-ws-[a-z0-9-]+-data$ }
+```
+
+Why *before* the gate: upstream starts with `deny unless METH_GET || POST`, so a
+`DELETE` would never reach a later rule. The Dockerfile injects this block before
+that line and **fails the build** if the order is wrong (it asserts the allow line
+number is lower than the gate's).
+
+What this does and does not guarantee:
+
+| | |
+|---|---|
+| ✅ `POST /containers/create?name=evolution` (or any other name) | still denied |
+| ✅ `DELETE /containers/ai-sandbox` | still denied |
+| ✅ `DELETE /volumes/important-data` | still denied |
+| ✅ image / network / daemon endpoints | still denied |
+| ❌ a **compromised harness** can still send a create with a `harness-ws-` name and an arbitrary HostConfig | the proxy cannot read the body |
+
+So the trust boundary moved: the harness is now trusted with container-creation
+power. Mitigations, in order of importance:
+
+1. run it on a **disposable VPS** (docs/VPS.md) — a compromise costs a rebuild, not
+   the laptop;
+2. the HostConfig is built in `lib/docker.ts` from server-side values only — no
+   request field ever reaches it (tested);
+3. the image comes from `WORKSPACE_IMAGE` / `WORKSPACE_TEMPLATES`, never from the
+   browser;
+4. the registry (`/data/workspaces.json`) is the only set of names the API can
+   address, so a request cannot touch a container the console did not create;
+5. dedicated provider keys with hard spend limits.
+
+If that trade is unacceptable, keep `WORKSPACE_IMAGE` unused and never register
+the workspace routes — the rest of the console does not need them.
 
 ### 2.4 Residual risk after the overlay
 

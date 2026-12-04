@@ -9,6 +9,7 @@
 import type { Hono } from "hono";
 
 import { modelsUrl } from "../lib/ai-forward.ts";
+import { clearBalanceCache } from "../lib/balance.ts";
 import { syncModelsToAll, type SyncResult } from "../lib/container-models.ts";
 import { resetChats } from "../lib/chat-session.ts";
 import {
@@ -33,6 +34,8 @@ export function registerProviderRoutes(app: Hono, allowlist: string[]): void {
     // pi loads models.json at startup, so any running chat must be restarted or
     // it will reject the new models with "Model not found".
     resetChats(allowlist);
+    // A changed key/baseUrl makes any cached balance wrong.
+    clearBalanceCache();
     try {
       return await syncModelsToAll(allowlist);
     } catch (err) {

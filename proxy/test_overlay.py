@@ -15,6 +15,17 @@ import sys
 from pathlib import Path
 
 OVERLAY = Path(__file__).with_name("deny-overlay.cfg")
+ALLOW_OVERLAY = Path(__file__).with_name("allow-workspaces.cfg")
+DOCKERFILE = Path(__file__).with_name("Dockerfile")
+
+# Namespace-scoped allows, evaluated first (HAProxy `allow` short-circuits).
+# These are the only paths the harness may use to create/remove a container.
+ALLOW_RULES = [
+    (r"^(/v[\d\.]+)?/containers/create\?(.*&)?name=harness-ws-[a-z0-9-]+(&.*)?$", None),
+    (r"^(/v[\d\.]+)?/containers/harness-ws-[a-z0-9-]+/(start|stop)$", None),
+    (r"^(/v[\d\.]+)?/containers/harness-ws-[a-z0-9-]+$", "DELETE-only"),
+    (r"^(/v[\d\.]+)?/volumes/harness-ws-[a-z0-9-]+-data$", "DELETE-only"),
+]
 
 # (regex, method_gate) where method_gate is None (any method), "GET-only", "POST-only"
 RULES = [
@@ -39,6 +50,11 @@ MUST_DENY = [
     ("POST", "/v1.51/networks/create"),
     ("POST", "/v1.51/swarm/init"),
     ("GET", "/v1.51/secrets"),
+    # a create for any other name stays blocked
+    ("POST", "/v1.51/containers/create?name=evil"),
+    ("POST", "/v1.51/containers/create?name=ai-sandbox"),
+    ("DELETE", "/v1.51/containers/ai-sandbox"),
+    ("DELETE", "/v1.51/volumes/data-root"),
 ]
 
 MUST_ALLOW = [
@@ -50,10 +66,30 @@ MUST_ALLOW = [
     ("GET", "/v1.51/version"),
     ("GET", "/_ping"),
     ("GET", "/v1.51/events"),
+    # managed workspaces (docs/WORKSPACES.md)
+    ("POST", "/v1.51/containers/create?name=harness-ws-demo"),
+    ("POST", "/v1.51/containers/create?platform=linux&name=harness-ws-demo"),
+    ("POST", "/v1.51/containers/harness-ws-demo/start"),
+    ("POST", "/v1.51/containers/harness-ws-demo/stop"),
+    ("DELETE", "/v1.51/containers/harness-ws-demo"),
+    ("DELETE", "/v1.51/volumes/harness-ws-demo-data"),
 ]
 
 
+def allowed(method: str, path: str) -> bool:
+    for pat, gate in ALLOW_RULES:
+        if not re.search(pat, path, re.I):
+            continue
+        if gate is None:
+            return True
+        if gate == "DELETE-only" and method == "DELETE":
+            return True
+    return False
+
+
 def denied(method: str, path: str) -> bool:
+    if allowed(method, path):
+        return False
     for pat, gate in RULES:
         if not re.search(pat, path, re.I):
             continue
@@ -73,12 +109,25 @@ def main() -> int:
     if not OVERLAY.is_file():
         print(f"FAIL: overlay not found at {OVERLAY}")
         return 1
-    text = OVERLAY.read_text()
+    deny_text = OVERLAY.read_text()
+    allow_text = ALLOW_OVERLAY.read_text() if ALLOW_OVERLAY.is_file() else ""
+    if not allow_text:
+        failures.append(f"allow overlay not found at {ALLOW_OVERLAY}")
     for pat, _ in RULES:
-        # crude containment check: the distinctive tail of each regex
         tail = pat.split(")?/")[-1][:20]
-        if tail not in text:
-            failures.append(f"rule missing from overlay file: {pat}")
+        if tail not in deny_text:
+            failures.append(f"rule missing from deny overlay: {pat}")
+    for pat, _ in ALLOW_RULES:
+        tail = pat.split(")?/")[-1][:20]
+        if tail not in allow_text:
+            failures.append(f"rule missing from allow overlay: {pat}")
+
+    # The allow rules must be injected BEFORE the global method gate, otherwise
+    # DELETE never reaches them. The Dockerfile is the only place that decides.
+    dockerfile = DOCKERFILE.read_text() if DOCKERFILE.is_file() else ""
+    for needle in ("allow-workspaces.cfg", "deny-overlay.cfg", "a < g"):
+        if needle not in dockerfile:
+            failures.append(f"Dockerfile is missing injection guard: {needle}")
 
     # 2. Behaviour table.
     print("=== MUST BE DENIED ===")

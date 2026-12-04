@@ -25,6 +25,8 @@ import {
 } from "node:fs";
 import { dirname } from "node:path";
 
+import type { ModelPrice } from "./usage.ts";
+
 /** pi's `api` field values that this proxy can forward. */
 export type ProviderType = "openai-completions" | "anthropic-messages";
 
@@ -35,6 +37,11 @@ export type ProviderModel = {
   maxTokens?: number;
   reasoning?: boolean;
   input?: ("text" | "image")[];
+  /**
+   * Optional manual price override (USD per million tokens). When absent the
+   * report uses the OpenRouter catalogue (docs/USAGE.md § Pricing).
+   */
+  cost?: ModelPrice;
 };
 
 export type Provider = {
@@ -56,6 +63,12 @@ export type Provider = {
   maxTokens?: number;
   /** Whether the models of this provider accept image input. */
   supportsImages?: boolean;
+  /**
+   * Add `stream_options.include_usage` to streaming requests. Default true;
+   * turn it off for a provider that rejects unknown request fields (its streams
+   * then report tokens as unknown instead of numbers).
+   */
+  streamUsage?: boolean;
   enabled: boolean;
 };
 
@@ -232,6 +245,7 @@ export function validateProviderInput(raw: unknown): Provider {
   const maxTokens = clampPositive(input.maxTokens, 256, 1_000_000);
   if (maxTokens !== null) provider.maxTokens = maxTokens;
   if (input.supportsImages === true) provider.supportsImages = true;
+  if (input.streamUsage === false) provider.streamUsage = false;
   return provider;
 }
 
@@ -276,6 +290,8 @@ function validateModels(raw: unknown): ProviderModel[] {
     if (Number.isFinite(model.contextWindow)) item.contextWindow = Number(model.contextWindow);
     if (Number.isFinite(model.maxTokens)) item.maxTokens = Number(model.maxTokens);
     if (model.reasoning === true) item.reasoning = true;
+    const cost = validateCost(model.cost);
+    if (cost) item.cost = cost;
     if (Array.isArray(model.input)) {
       const input = model.input.filter((v): v is "text" | "image" => v === "text" || v === "image");
       if (input.length > 0) item.input = input;
@@ -283,6 +299,24 @@ function validateModels(raw: unknown): ProviderModel[] {
     out.push(item);
   }
   return out;
+}
+
+/**
+ * A partial cost object is fine (cache prices default to the input rate), but a
+ * cost with no input or output price is meaningless and is dropped.
+ */
+function validateCost(raw: unknown): ModelPrice | null {
+  if (!raw || typeof raw !== "object") return null;
+  const input = Number((raw as Record<string, unknown>).input);
+  const output = Number((raw as Record<string, unknown>).output);
+  if (!Number.isFinite(input) || !Number.isFinite(output)) return null;
+  if (input < 0 || output < 0) return null;
+  const price: ModelPrice = { input, output };
+  const cacheRead = Number((raw as Record<string, unknown>).cacheRead);
+  const cacheWrite = Number((raw as Record<string, unknown>).cacheWrite);
+  if (Number.isFinite(cacheRead) && cacheRead >= 0) price.cacheRead = cacheRead;
+  if (Number.isFinite(cacheWrite) && cacheWrite >= 0) price.cacheWrite = cacheWrite;
+  return price;
 }
 
 // ── CRUD ───────────────────────────────────────────────────────────────
@@ -351,6 +385,7 @@ export type PublicProvider = {
   contextWindow?: number;
   maxTokens?: number;
   supportsImages?: boolean;
+  streamUsage?: boolean;
 };
 
 export function maskKey(key: string): string {
@@ -371,6 +406,7 @@ export function toPublic(provider: Provider): PublicProvider {
     ...(provider.contextWindow ? { contextWindow: provider.contextWindow } : {}),
     ...(provider.maxTokens ? { maxTokens: provider.maxTokens } : {}),
     ...(provider.supportsImages ? { supportsImages: true } : {}),
+    ...(provider.streamUsage === false ? { streamUsage: false } : {}),
   };
 }
 
@@ -398,7 +434,12 @@ export type PiModelsFile = {
  * The `apiKey` here is the PLACEHOLDER token, not the real key. `baseUrl` points
  * back at this proxy. Nothing in this object is secret.
  */
-export function renderPiModels(providers: Provider[], token: string): PiModelsFile {
+export function renderPiModels(
+  providers: Provider[],
+  token: string,
+  /** Resolves a price when the model itself has no manual override. */
+  priceFor: (model: ProviderModel, provider: Provider) => ModelPrice | null = () => null,
+): PiModelsFile {
   const out: PiModelsFile = { providers: {} };
   for (const provider of providers) {
     if (!provider.enabled || provider.models.length === 0) continue;
@@ -422,6 +463,20 @@ export function renderPiModels(providers: Provider[], token: string): PiModelsFi
           : provider.supportsImages
             ? { input: ["text", "image"] }
             : {}),
+        // Same numbers the usage report uses, so pi's own cost display agrees.
+        ...(() => {
+          const cost = m.cost ?? priceFor(m, provider);
+          return cost
+            ? {
+                cost: {
+                  input: cost.input,
+                  output: cost.output,
+                  cacheRead: cost.cacheRead ?? 0,
+                  cacheWrite: cost.cacheWrite ?? 0,
+                },
+              }
+            : {};
+        })(),
       })),
     };
   }

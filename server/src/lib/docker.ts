@@ -157,3 +157,70 @@ export async function execWriteFile(
     throw new Error(stderr.trim() || `write ${path} exited ${info.ExitCode}`);
   }
 }
+
+// ── Managed workspaces (create/remove/stop) ────────────────────────────
+//
+// The only mutating container calls in the whole harness. Everything is built
+// here from server-side values: the caller passes a validated name plus numbers,
+// and the HostConfig below is never influenced by request input
+// (docs/SECURITY.md §2.5, docs/WORKSPACES.md).
+
+export type WorkspaceContainerSpec = {
+  /** Already `harness-ws-<name>`. */
+  container: string;
+  image: string;
+  volume: string;
+  cpus: number;
+  memoryMb: number;
+  pidsLimit: number;
+  /** Docker network the workspace joins (the one `harness-web` is on). */
+  network: string;
+};
+
+export async function createWorkspaceContainer(spec: WorkspaceContainerSpec): Promise<void> {
+  const memoryBytes = Math.trunc(spec.memoryMb) * 1024 * 1024;
+  await docker.createContainer({
+    name: spec.container,
+    Image: spec.image,
+    WorkingDir: "/workspace",
+    Tty: false,
+    Hostname: spec.container,
+    HostConfig: {
+      // A fresh named volume per workspace; Docker creates it on first use.
+      Binds: [`${spec.volume}:/workspace`],
+      Memory: memoryBytes,
+      MemorySwap: memoryBytes,
+      NanoCpus: Math.round(spec.cpus * 1e9),
+      PidsLimit: spec.pidsLimit,
+      CapDrop: ["ALL"],
+      SecurityOpt: ["no-new-privileges"],
+      Privileged: false,
+      NetworkMode: spec.network,
+      RestartPolicy: { Name: "unless-stopped" },
+      AutoRemove: false,
+    },
+  });
+  await docker.getContainer(spec.container).start();
+}
+
+export async function stopContainer(name: string, timeoutSec = 10): Promise<void> {
+  await docker.getContainer(name).stop({ t: timeoutSec });
+}
+
+export async function removeContainer(name: string): Promise<void> {
+  await docker.getContainer(name).remove({ force: true });
+}
+
+export async function removeVolume(name: string): Promise<void> {
+  await docker.getVolume(name).remove();
+}
+
+/** Is a container with this name present on the daemon? */
+export async function containerExists(name: string): Promise<boolean> {
+  try {
+    await getContainerInfo(name);
+    return true;
+  } catch {
+    return false;
+  }
+}

@@ -1,0 +1,47 @@
+# ── VPS override ─────────────────────────────────────────────────────────
+#
+# Use it on top of the base file, never alone:
+#
+#   docker compose -f compose.yaml -f compose.vps.yaml up -d --build
+#
+# It changes nothing functional. It makes the stack behave like a *server*
+# instead of a laptop session:
+#
+#   * the port stays bound to loopback — the only way in is an SSH tunnel
+#     (docs/VPS.md § Access). Never change it to 0.0.0.0.
+#   * logs are rotated; a server runs for months and usage/proxy lines are
+#     written continuously
+#   * every service gets a memory / CPU / pid ceiling, so a runaway agent or a
+#     stuck `docker exec` stream cannot take the whole host down
+#
+# The sandbox (the AI's own Docker daemon) is a separate file:
+#   docker compose -f compose.sandbox.yaml up -d
+
+services:
+  docker-proxy:
+    mem_limit: 256m
+    cpus: "0.5"
+    pids_limit: 128
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+
+  harness-web:
+    # Restated on purpose. A merge cannot make a published port *less* exposed,
+    # so the loopback binding is spelled out here as the contract:
+    #   - SSH tunnel:  ssh -N -L 2001:127.0.0.1:2001 deploy@vps
+    #   - Tailscale:   tailscale serve --bg 2001   (see docs/VPS.md)
+    #   - public:      DON'T — the console has no authentication
+    ports:
+      - "127.0.0.1:${HARNESS_PORT:-2001}:2001"
+    mem_limit: 1g
+    cpus: "1"
+    pids_limit: 512
+    stop_grace_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

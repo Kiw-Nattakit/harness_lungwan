@@ -86,7 +86,8 @@ the harness's own network.
 | `type` | `openai-completions` (most vendors) or `anthropic-messages` |
 | `baseUrl` | origin + optional path prefix, e.g. `https://openrouter.ai/api/v1` |
 | `apiKey` | **the secret.** Never serialised to the browser. |
-| `models` | what appears in the picker and in the container's `models.json` |
+| `models` | what appears in the picker and in the container's `models.json`. A model may carry `cost` (USD per 1M tokens) as a manual price override for the usage report |
+| `streamUsage` | default on: adds `stream_options.include_usage` so streamed answers report tokens. Set `false` for a gateway that rejects unknown request fields ([USAGE.md](USAGE.md)) |
 | `enabled` | off = not published, not proxied |
 | `tokens` | one placeholder per target container |
 

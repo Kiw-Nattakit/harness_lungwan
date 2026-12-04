@@ -17,6 +17,7 @@ import {
   fetchProviders,
   saveProvider,
   testProvider,
+  type ModelCost,
   type ProviderType,
   type PublicProvider,
   type Published,
@@ -29,11 +30,12 @@ type Draft = {
   type: ProviderType;
   baseUrl: string;
   apiKey: string;
-  models: { id: string; name?: string }[];
+  models: { id: string; name?: string; cost?: ModelCost }[];
   manual: string;
   contextWindow: string;
   maxTokens: string;
   supportsImages: boolean;
+  streamUsage: boolean;
   enabled: boolean;
 };
 
@@ -48,6 +50,7 @@ const BLANK: Draft = {
   contextWindow: "",
   maxTokens: "",
   supportsImages: false,
+  streamUsage: true,
   enabled: true,
 };
 
@@ -155,11 +158,16 @@ export function SettingsView({ onClose }: { onClose: () => void }) {
       type: provider.type,
       baseUrl: provider.baseUrl,
       apiKey: "",
-      models: provider.models.map((m) => ({ id: m.id, ...(m.name ? { name: m.name } : {}) })),
+      models: provider.models.map((m) => ({
+        id: m.id,
+        ...(m.name ? { name: m.name } : {}),
+        ...(m.cost ? { cost: m.cost } : {}),
+      })),
       manual: "",
       contextWindow: provider.contextWindow ? String(provider.contextWindow) : "",
       maxTokens: provider.maxTokens ? String(provider.maxTokens) : "",
       supportsImages: Boolean(provider.supportsImages),
+      streamUsage: provider.streamUsage !== false,
       enabled: provider.enabled,
     });
   };
@@ -220,10 +228,11 @@ export function SettingsView({ onClose }: { onClose: () => void }) {
         type: draft.type,
         baseUrl: draft.baseUrl.trim(),
         ...(draft.apiKey.trim() ? { apiKey: draft.apiKey.trim() } : {}),
-        models: mergeModels(draft.models, manualModels),
+        models: mergeModels(draft.models, manualModels).map(withCost),
         ...(draft.contextWindow ? { contextWindow: Number(draft.contextWindow) } : {}),
         ...(draft.maxTokens ? { maxTokens: Number(draft.maxTokens) } : {}),
         supportsImages: draft.supportsImages,
+        streamUsage: draft.streamUsage,
         enabled: draft.enabled,
       });
       setPublished(result.published);
@@ -259,6 +268,7 @@ export function SettingsView({ onClose }: { onClose: () => void }) {
         type: provider.type,
         baseUrl: provider.baseUrl,
         models: provider.models,
+        streamUsage: provider.streamUsage !== false,
         enabled: !provider.enabled,
       });
       setPublished(result.published);
@@ -454,11 +464,67 @@ export function SettingsView({ onClose }: { onClose: () => void }) {
               </button>
             </div>
 
+            {draft.models.length > 0 && (
+              <details className="price-block" open={false}>
+                <summary>
+                  ราคา (USD ต่อ 1M token) — เว้นว่าง = ใช้ราคากลางจาก OpenRouter
+                </summary>
+                <div className="price-grid price-head" aria-hidden>
+                  <span>model</span>
+                  <span>in</span>
+                  <span>out</span>
+                  <span>cache r</span>
+                  <span>cache w</span>
+                </div>
+                {draft.models.map((model, index) => (
+                  <div className="price-grid" key={model.id}>
+                    <span className="price-id" title={model.id}>
+                      {model.id}
+                    </span>
+                    {(["input", "output", "cacheRead", "cacheWrite"] as const).map((field) => (
+                      <input
+                        key={field}
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        inputMode="decimal"
+                        value={shownNumber(model.cost?.[field])}
+                        placeholder="—"
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          const models = [...draft.models];
+                          const current = models[index];
+                          if (!current) return;
+                          // Keep a partial entry while typing; submit keeps it
+                          // only when input and output are both numbers.
+                          const cost: Record<string, number> = { ...(current.cost ?? {}) };
+                          if (raw === "") delete cost[field];
+                          else cost[field] = Number(raw);
+                          models[index] = { ...current, cost: cost as ModelCost };
+                          setDraft({ ...draft, models });
+                        }}
+                      />
+                    ))}
+                  </div>
+                ))}
+                <em className="field-hint">
+                  model ที่ไม่อยู่ในแคตตาล็อก (หรือราคาไม่ตรงกับที่จ่ายจริง) ใส่ตรงนี้ได้เลย
+                </em>
+              </details>
+            )}
+
             <Switch
               checked={draft.supportsImages}
               onChange={(next) => setDraft({ ...draft, supportsImages: next })}
               label="model รองรับรูปภาพ"
               title="เปิดเมื่อ provider นี้มี model ที่อ่านรูปได้ (Gemini / GPT / Claude)"
+            />
+
+            <Switch
+              checked={draft.streamUsage}
+              onChange={(next) => setDraft({ ...draft, streamUsage: next })}
+              label="ขอ token usage ตอน stream"
+              title="เพิ่ม stream_options.include_usage ให้ OpenAI-compatible — ปิดเฉพาะ provider ที่ไม่รับ field นี้ (จะเห็นแต่ token ไม่ได้)"
             />
 
             <Switch
@@ -500,13 +566,46 @@ export function SettingsView({ onClose }: { onClose: () => void }) {
 }
 
 function mergeModels(
-  a: { id: string; name?: string }[],
-  b: { id: string; name?: string }[],
-): { id: string; name?: string }[] {
-  const out = new Map<string, { id: string; name?: string }>();
+  a: { id: string; name?: string; cost?: ModelCost }[],
+  b: { id: string; name?: string; cost?: ModelCost }[],
+): { id: string; name?: string; cost?: ModelCost }[] {
+  const out = new Map<string, { id: string; name?: string; cost?: ModelCost }>();
   for (const model of [...a, ...b]) {
     if (!model.id) continue;
-    if (!out.has(model.id)) out.set(model.id, model);
+    const current = out.get(model.id);
+    // Keep whichever entry knows a manual price.
+    if (!current || (!current.cost && model.cost)) out.set(model.id, model);
   }
   return [...out.values()];
+}
+
+/** A cost is only meaningful when both input and output prices are numbers. */
+function withCost(model: { id: string; name?: string; cost?: ModelCost }): {
+  id: string;
+  name?: string;
+  cost?: ModelCost;
+} {
+  const cost = model.cost;
+  const input = Number(cost?.input);
+  const output = Number(cost?.output);
+  if (!Number.isFinite(input) || !Number.isFinite(output)) {
+    return model.name ? { id: model.id, name: model.name } : { id: model.id };
+  }
+  const cacheRead = Number(cost?.cacheRead);
+  const cacheWrite = Number(cost?.cacheWrite);
+  return {
+    id: model.id,
+    ...(model.name ? { name: model.name } : {}),
+    cost: {
+      input,
+      output,
+      ...(Number.isFinite(cacheRead) && cacheRead >= 0 ? { cacheRead } : {}),
+      ...(Number.isFinite(cacheWrite) && cacheWrite >= 0 ? { cacheWrite } : {}),
+    },
+  };
+}
+
+/** A number input needs "" for "empty", never "NaN". */
+function shownNumber(value: unknown): string | number {
+  return typeof value === "number" && Number.isFinite(value) ? value : "";
 }

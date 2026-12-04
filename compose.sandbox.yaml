@@ -1,0 +1,102 @@
+# ── The AI's jail: Docker-in-Docker + `pi` ───────────────────────────────
+#
+# The harness `docker exec`s into this container and starts `pi`. The agent then
+# talks to the docker daemon *inside this container*, so everything it creates,
+# builds or deletes lives in this container's own namespaces and filesystem —
+# not in the host's Docker.
+#
+# Start it after the main stack (it joins the harness network so `pi` can reach
+# the AI proxy by name):
+#
+#   docker compose -f compose.yaml -f compose.vps.yaml up -d --build
+#   docker compose -f compose.sandbox.yaml up -d
+#
+# Then in .env:  TARGET_CONTAINERS=ai-dind
+#   docker compose -f compose.yaml -f compose.vps.yaml up -d
+#
+# READ docs/SANDBOX.md § Threat model BEFORE using `privileged: true`.
+
+name: harness-sandbox
+
+services:
+  ai-dind:
+    build:
+      context: ./sandbox
+      # Pin the DinD base for reproducibility, e.g. DIND_TAG=27-dind
+      args:
+        DIND_TAG: ${DIND_TAG:-dind}
+    container_name: ai-dind
+    hostname: ai-dind
+    restart: unless-stopped
+
+    # ── The jail ────────────────────────────────────────────────────────
+    # dockerd needs to manage namespaces, cgroups, mounts and iptables, which
+    # is what `privileged` grants. Consequence: the agent *could* escape to this
+    # machine's root. That is acceptable on a disposable VPS and NOT acceptable
+    # on a laptop — docs/SANDBOX.md explains the trade-off and the safer
+    # alternatives (sysbox, rootless, VM).
+    privileged: true
+    # Safer variant on a Linux host that has sysbox installed:
+    #   runtime: sysbox-runc
+    # and delete `privileged: true` above.
+
+    environment:
+      # The agent talks to the inner daemon over its unix socket. Nothing is
+      # published and the host socket is not mounted, so this is container-local.
+      DOCKER_HOST: "unix:///var/run/docker.sock"
+      # dind keeps its TCP listener (2376) TLS-only and its certificates live
+      # inside this container, so even another container on harness-net cannot
+      # drive the jail's daemon. Do NOT disable TLS here to "simplify": that
+      # would open an unauthenticated 2375 on the shared network.
+      # Keep the agent's git identity stable inside the jail.
+      GIT_AUTHOR_NAME: ai-sandbox
+      GIT_AUTHOR_EMAIL: ai-sandbox@localhost
+      GIT_COMMITTER_NAME: ai-sandbox
+      GIT_COMMITTER_EMAIL: ai-sandbox@localhost
+
+    volumes:
+      # The inner daemon's state. Without this volume every restart loses every
+      # image and layer (pull/build from scratch).
+      - sandbox-docker:/var/lib/docker
+      # The code the AI works on. NEVER mount the host home directory or the
+      # host docker socket here.
+      - sandbox-work:/workspace
+    working_dir: /workspace
+
+    # ── Resource ceiling ────────────────────────────────────────────────
+    # Cheap insurance: a runaway build, a fork bomb, or a leaked dev server
+    # must not take the VPS with it. Raise them if real work needs more.
+    mem_limit: 8g
+    cpus: "4"
+    pids_limit: 4096
+    shm_size: 1g
+
+    networks:
+      # Required: `pi` inside this container calls http://harness-web:2001
+      # (the AI proxy) by name. Containers the AI creates inside the jail use
+      # their own network and cannot resolve this.
+      - harness-net
+
+    healthcheck:
+      test: ["CMD-SHELL", "docker info >/dev/null 2>&1"]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"
+
+    # No `ports:` on purpose — nothing inside the jail is reachable from the
+    # host or the network unless you add a tunnel.
+
+volumes:
+  sandbox-docker:
+  sandbox-work:
+
+networks:
+  harness-net:
+    external: true

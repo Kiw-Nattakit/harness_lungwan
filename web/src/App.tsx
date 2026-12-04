@@ -3,7 +3,13 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { fetchTargets, provision, type Target } from "./lib/api";
 import { ChatView } from "./components/ChatView";
 import { GitPanel } from "./components/GitPanel";
+import { KnowledgeView } from "./components/KnowledgeView";
+import { PolicyView } from "./components/PolicyView";
+import { WorkspacesView } from "./components/WorkspacesView";
+import { LoginView } from "./components/LoginView";
+import { fetchAuth, logout } from "./lib/auth";
 import { SettingsView } from "./components/SettingsView";
+import { UsageView } from "./components/UsageView";
 
 type Orientation = "col" | "row";
 
@@ -40,6 +46,11 @@ export default function App() {
   const [provisionMsg, setProvisionMsg] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [knowledgeOpen, setKnowledgeOpen] = useState(false);
+  const [usageOpen, setUsageOpen] = useState(false);
+  const [policyOpen, setPolicyOpen] = useState(false);
+  const [workspacesOpen, setWorkspacesOpen] = useState(false);
+  const [auth, setAuth] = useState<{ required: boolean; authenticated: boolean } | null>(null);
 
   // Up to four panes so several containers can be watched at once. `activePane`
   // decides which cell a card click fills and which one the git panel follows.
@@ -76,6 +87,25 @@ export default function App() {
     }
   }, []);
 
+  // Auth gate: `null` until the first /api/auth/me answers.
+  const checkAuth = useCallback(async () => {
+    try {
+      setAuth(await fetchAuth());
+    } catch {
+      setAuth({ required: false, authenticated: true });
+    }
+  }, []);
+
+  useEffect(() => {
+    void checkAuth();
+  }, [checkAuth]);
+
+  // A session can expire while the tab is open; re-check cheaply.
+  useEffect(() => {
+    const id = window.setInterval(() => void checkAuth(), 60000);
+    return () => window.clearInterval(id);
+  }, [checkAuth]);
+
   useEffect(() => {
     void refresh();
     const id = window.setInterval(() => void refresh(), 10000);
@@ -86,6 +116,15 @@ export default function App() {
     setPanes(next);
     writePref("harness.panes", JSON.stringify(next));
   }, []);
+
+  /** Open a container that may not be in the fetched list yet. */
+  const openByName = (name: string) => {
+    const known = targets.find((t) => t.name === name);
+    openCard(
+      known ?? { name, running: true, image: null, workspace: null, inspectError: null },
+    );
+    void refresh();
+  };
 
   const openCard = (t: Target) => {
     const index = Math.min(activePane, panes.length - 1);
@@ -171,6 +210,20 @@ export default function App() {
   const activeTarget = panes[Math.min(activePane, panes.length - 1)] ?? panes.find(Boolean) ?? null;
   const hasPanes = panes.some(Boolean);
 
+  if (auth === null) {
+    return <div className="login-screen" />;
+  }
+  if (auth.required && !auth.authenticated) {
+    return (
+      <LoginView
+        onLoggedIn={() => {
+          setAuth({ required: true, authenticated: true });
+          void refresh();
+        }}
+      />
+    );
+  }
+
   return (
     <div className="app">
       <aside className="sidebar">
@@ -202,11 +255,52 @@ export default function App() {
           </button>
           <button
             className="btn btn-icon"
+            onClick={() => setWorkspacesOpen(true)}
+            title="Workspaces — สร้าง container ใหม่จากเว็บ"
+          >
+            ＋
+          </button>
+          <button
+            className="btn btn-icon"
+            onClick={() => setPolicyOpen(true)}
+            title="Policy — กฎที่ AI ต้องทำตามทุกข้อความ (มีผลทันที)"
+          >
+            ⚖
+          </button>
+          <button
+            className="btn btn-icon"
+            onClick={() => setKnowledgeOpen(true)}
+            title="Knowledge — เอกสารที่ให้ AI ยึดเป็นแนวทาง"
+          >
+            ◫
+          </button>
+          <button
+            className="btn btn-icon"
+            onClick={() => setUsageOpen(true)}
+            title="Usage — token และค่าใช้จ่าย"
+          >
+            ▤
+          </button>
+          <button
+            className="btn btn-icon"
             onClick={() => setSettingsOpen(true)}
             title="ตั้งค่า AI Providers"
           >
             ⚙
           </button>
+          {auth.required && (
+            <button
+              className="btn btn-icon"
+              onClick={() => {
+                void logout().then(() => {
+                  setAuth({ required: true, authenticated: false });
+                });
+              }}
+              title="ออกจากระบบ"
+            >
+              ⏻
+            </button>
+          )}
         </div>
 
         <div className="toolbar toolbar-2">
@@ -364,6 +458,15 @@ export default function App() {
       </main>
 
       {settingsOpen && <SettingsView onClose={() => setSettingsOpen(false)} />}
+      {knowledgeOpen && <KnowledgeView onClose={() => setKnowledgeOpen(false)} />}
+      {usageOpen && <UsageView onClose={() => setUsageOpen(false)} />}
+      {policyOpen && <PolicyView onClose={() => setPolicyOpen(false)} />}
+      {workspacesOpen && (
+        <WorkspacesView
+          onClose={() => setWorkspacesOpen(false)}
+          onOpen={(name) => openByName(name)}
+        />
+      )}
     </div>
   );
 }

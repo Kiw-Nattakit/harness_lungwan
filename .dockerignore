@@ -1,0 +1,19 @@
+# Keep the build context small and platform-clean.
+#
+# Without this, `COPY web/ ./` would drag the host's `node_modules` (built for
+# the host OS/arch) into the build stage, and every rebuild would transfer
+# hundreds of MB. The image installs its own dependencies in the Dockerfile.
+
+node_modules
+**/node_modules
+web/dist
+public
+data
+.git
+.gitignore
+.env
+.env.*
+*.log
+*.tgz
+docs
+*.md

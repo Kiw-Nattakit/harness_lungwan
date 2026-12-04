@@ -14,6 +14,8 @@
 import { readFileSync } from "node:fs";
 
 import { execCapture, execWriteFile } from "./docker.ts";
+import { resolveAgentDir } from "./agent-dir.ts";
+import { priceForModel, readCatalogue } from "./pricing.ts";
 import {
   ensureToken,
   listProviders,
@@ -68,7 +70,19 @@ export async function syncModelsToTarget(target: string): Promise<SyncResult> {
     }
 
     const token = ensureToken(target);
-    const merged = mergeModelsJson(existing, renderPiModels(providers, token).providers);
+    // The same catalogue the usage report prices with, so pi's footer agrees.
+    // PI_MODELS_COST=0 keeps `cost` out of models.json for an older pi build
+    // inside the container that does not know the field.
+    const catalogue = readCatalogue();
+    const withCost = process.env.PI_MODELS_COST !== "0";
+    const rendered = renderPiModels(
+      providers,
+      token,
+      withCost
+        ? (model, provider) => priceForModel(catalogue, model.id, provider)?.price ?? null
+        : () => null,
+    );
+    const merged = mergeModelsJson(existing, rendered.providers);
 
     await execCapture(target, ["mkdir", "-p", agentDir]);
     if (existingRaw !== null) {
@@ -104,21 +118,4 @@ async function installGitGuard(target: string, agentDir: string): Promise<void> 
 
 export async function syncModelsToAll(targets: string[]): Promise<SyncResult[]> {
   return Promise.all(targets.map((t) => syncModelsToTarget(t)));
-}
-
-/**
- * `~/.pi/agent` unless PI_CODING_AGENT_DIR says otherwise. The script is a
- * constant string — no request data is interpolated into it.
- */
-async function resolveAgentDir(target: string): Promise<string> {
-  const out = await execCapture(target, [
-    "sh",
-    "-c",
-    'printf %s "${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}"',
-  ]);
-  const dir = out.trim();
-  if (!dir.startsWith("/") || dir.includes("\n")) {
-    throw new Error(`could not resolve pi agent dir in '${target}'`);
-  }
-  return dir.replace(/\/+$/, "");
 }

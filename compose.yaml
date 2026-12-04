@@ -89,6 +89,43 @@ services:
       # Real API keys live ONLY here, in a 0600 file on a volume. Containers
       # receive a placeholder token via models.json. See docs/AI-PROXY.md.
       PROVIDERS_FILE: "/data/providers.json"
+      # Knowledge base: documents republished as pi skills + APPEND_SYSTEM.md.
+      # Same volume as the provider config, also 0600. See docs/KNOWLEDGE.md.
+      KNOWLEDGE_FILE: "${KNOWLEDGE_FILE:-/data/knowledge.json}"
+      # Read-before-acting guard (blocks write/edit/bash until required docs are read).
+      KNOWLEDGE_GUARD: "${KNOWLEDGE_GUARD:-1}"
+      # ── Usage / cost report ───────────────────────────────────────────
+      # Written by the AI proxy; metadata only (no prompts, no keys).
+      USAGE_FILE: "${USAGE_FILE:-/data/usage.jsonl}"
+      USAGE_RETENTION_DAYS: "${USAGE_RETENTION_DAYS:-180}"
+      USAGE_MAX_BYTES: "${USAGE_MAX_BYTES:-52428800}"
+      USAGE_TZ: "${USAGE_TZ:-Asia/Bangkok}"
+      AI_STREAM_USAGE: "${AI_STREAM_USAGE:-1}"
+      PRICING_FILE: "${PRICING_FILE:-/data/pricing.json}"
+      PRICING_SOURCE: "${PRICING_SOURCE:-https://openrouter.ai/api/v1/models}"
+      # Refresh the cached catalogue once it is older than this (24h).
+      PRICING_TTL_MS: "${PRICING_TTL_MS:-86400000}"
+      # Credit remaining (OpenRouter / DeepSeek) — free metadata calls, cached.
+      BALANCE_TTL_MS: "${BALANCE_TTL_MS:-900000}"
+      BUDGET_FILE: "${BUDGET_FILE:-/data/usage-budget.json}"
+      # Publish price as pi's `cost` in models.json (0 = omit for older pi builds).
+      PI_MODELS_COST: "${PI_MODELS_COST:-1}"
+      # Live policy: rules injected into the running agent on every turn.
+      POLICY_FILE: "${POLICY_FILE:-/data/policy.json}"
+      # ── Managed workspaces ────────────────────────────────────────────
+      # The console may create containers named harness-ws-<name> (and only
+      # those: proxy/allow-workspaces.cfg). Image comes from these settings.
+      WORKSPACES_FILE: "${WORKSPACES_FILE:-/data/workspaces.json}"
+      WORKSPACE_IMAGE: "${WORKSPACE_IMAGE:-ai-sandbox:latest}"
+      WORKSPACE_NETWORK: "${WORKSPACE_NETWORK:-harness-net}"
+      # WORKSPACE_TEMPLATES is optional JSON; pass it through when set.
+      WORKSPACE_TEMPLATES: "${WORKSPACE_TEMPLATES:-}"
+      # Console auth. Empty = no auth (use an SSH tunnel / tailnet).
+      HARNESS_TOKEN: "${HARNESS_TOKEN:-}"
+      HARNESS_SESSION_TTL_MS: "${HARNESS_SESSION_TTL_MS:-604800000}"
+      # Preview of a dev server inside a container (docs/PREVIEW.md).
+      PREVIEW: "${PREVIEW:-1}"
+      PREVIEW_DOMAIN: "${PREVIEW_DOMAIN:-localhost}"
       # How a target container reaches this proxy. Must match the network
       # wiring you choose in docs/AI-PROXY.md § Network.
       AI_PROXY_BASE_URL: "${AI_PROXY_BASE_URL:-http://harness-web:2001}"

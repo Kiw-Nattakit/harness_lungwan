@@ -321,3 +321,56 @@ test("validateProviderInput clamps and accepts context limits", () => {
   assert.equal(validateProviderInput(base).contextWindow, undefined);
   assert.equal(validateProviderInput({ ...base, contextWindow: "abc" }).maxTokens, undefined);
 });
+
+test("provider validation keeps a manual cost and drops a useless one", () => {
+  const provider = validateProviderInput({
+    id: "p",
+    label: "P",
+    type: "openai-completions",
+    baseUrl: "https://api.example.com/v1",
+    apiKey: "sk-test",
+    enabled: true,
+    models: [
+      { id: "with-cost", cost: { input: 1, output: 4, cacheRead: 0.25 } },
+      { id: "half-cost", cost: { input: 1 } },
+      { id: "negative", cost: { input: -1, output: 2 } },
+    ],
+  });
+  assert.deepEqual(provider.models[0]?.cost, { input: 1, output: 4, cacheRead: 0.25 });
+  assert.equal(provider.models[1]?.cost, undefined);
+  assert.equal(provider.models[2]?.cost, undefined);
+});
+
+test("models.json carries the same cost pi should show", () => {
+  const provider = validateProviderInput({
+    id: "p",
+    label: "P",
+    type: "openai-completions",
+    baseUrl: "https://api.example.com/v1",
+    apiKey: "sk-test",
+    enabled: true,
+    models: [{ id: "m" }, { id: "manual", cost: { input: 3, output: 9 } }],
+  });
+
+  const rendered = renderPiModels([provider], "hx_token", (model) =>
+    model.id === "m" ? { input: 0.15, output: 0.6, cacheRead: 0.075 } : null,
+  );
+  const models = rendered.providers["hx-p"]?.models ?? [];
+  assert.deepEqual(models[0]?.cost, { input: 0.15, output: 0.6, cacheRead: 0.075, cacheWrite: 0 });
+  // the manual price wins over the catalogue and fills the cache prices
+  assert.deepEqual(models[1]?.cost, { input: 3, output: 9, cacheRead: 0, cacheWrite: 0 });
+});
+
+test("models.json omits cost entirely when nothing can price the model", () => {
+  const provider = validateProviderInput({
+    id: "p",
+    label: "P",
+    type: "openai-completions",
+    baseUrl: "https://api.example.com/v1",
+    apiKey: "sk-test",
+    enabled: true,
+    models: [{ id: "unknown-model" }],
+  });
+  const rendered = renderPiModels([provider], "hx_token");
+  assert.equal(rendered.providers["hx-p"]?.models[0]?.cost, undefined);
+});

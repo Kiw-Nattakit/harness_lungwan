@@ -7,5 +7,11 @@ public/
 # AI provider config (real API keys). Lives on a docker volume by default; this
 # covers the case where an operator points PROVIDERS_FILE into the repo anyway.
 providers.json
+knowledge.json
+usage.jsonl
+pricing.json
+usage-budget.json
+policy.json
+workspaces.json
 data/
 *.harness-backup

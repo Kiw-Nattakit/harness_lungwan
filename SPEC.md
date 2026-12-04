@@ -95,6 +95,65 @@ The operator no longer wants a terminal surface: the web page is the product, an
   terminal to answer them, the chat implements `extension_ui_request` /
   `extension_ui_response` (docs/CHAT.md § Extension dialogs).
 
+### 2.4 Amendment — knowledge base (operator request)
+
+The operator wants a place to keep documents the AI must learn and apply
+(conventions, architectural rules, checklists).
+
+**Decision: the harness stores them, pi consumes them natively.** Documents live
+in `/data/knowledge.json`; on every save the harness republishes them into each
+allowlisted container as *pi resources*, not as text spliced into prompts:
+
+- `apply: on-demand` → `<agent-dir>/skills/kb-<id>/SKILL.md`, so pi advertises the
+  name and description and loads the body only when the task matches;
+- `apply: always` → a marker-delimited block inside `<agent-dir>/APPEND_SYSTEM.md`,
+  so it is part of the system prompt of every chat;
+- text files (Markdown, code, config) can be uploaded and become documents; a
+  Markdown frontmatter block carries the mode and description;
+- a document marked *read-first* ships `harness-knowledge-guard.js`, which blocks
+  `write`/`edit`/`bash` until the agent has read that skill, so "อ่านก่อน" is a
+  control and not a request.
+
+No new endpoint type, no change to the chat protocol, and no credentials: the
+relay still only forwards bytes and renders frames. Files the operator owns are
+never clobbered (only `skills/kb-*` listed in the harness manifest, and only the
+marked region of `APPEND_SYSTEM.md`). Full design: [docs/KNOWLEDGE.md](docs/KNOWLEDGE.md).
+
+### 2.5 Amendment — usage accounting (operator request)
+
+The operator wants a report of tokens and estimated spend per day. The proxy in
+§2.2 is already the single chokepoint for every model call of every container,
+so accounting lives there: the response body is **tee'd** through a parser that
+reads the provider's own `usage` counters while the bytes continue to the pane
+unchanged (docs/USAGE.md).
+
+- OpenAI-compatible streaming requests get `stream_options.include_usage` added,
+  otherwise a streamed answer carries no counters at all.
+- Prices come from the OpenRouter catalogue (cached on `/data`), with an optional
+  manual `cost` per model; a model without a price is reported as "no price", not
+  as $0.
+- The log is metadata only (`/data/usage.jsonl`, 0600, pruned by age and size):
+  no prompt, no completion, no key. No new AI surface and no container change.
+- Credit remaining is read from the providers that expose it (OpenRouter,
+  DeepSeek) with the key the proxy already holds; providers without an endpoint
+  stay estimate-only. Daily/monthly USD ceilings live in
+  `/data/usage-budget.json` and only counted priced spend is compared.
+
+### 2.6 Amendment — live policy (operator request)
+
+The operator wants to add rules to an agent that is **already running**, without
+losing the conversation. Knowledge could not do that: `always` documents live in
+`APPEND_SYSTEM.md`, which pi reads only at start-up.
+
+Policy is therefore its own store (`/data/policy.json`) and its own extension
+(`harness-policy.js`), which reads `<agent-dir>/harness-policy.md` before every
+run and injects it as a `systemPromptOptions.sections` entry — the injection point
+pi diffs, so unchanged policy costs nothing and an edit costs one cache miss.
+
+Consequences: a text edit applies on the next message with no restart; only the
+first rule (none → some) and the last one removed need a restart, because that is
+when the extension itself is (un)loaded. Full design: [docs/POLICY.md](docs/POLICY.md).
+
 ## 3. Architecture
 
 ```
@@ -224,6 +283,12 @@ PORT=2001
 
 An arbitrary container name in the URL must be rejected with `403` — the allowlist is the
 only source of container identity. See [docs/SECURITY.md](docs/SECURITY.md) §3.
+
+Knowledge base (SPEC §2.4):
+
+```ini
+KNOWLEDGE_FILE=/data/knowledge.json   # 0600, on the harness-data volume
+```
 
 ## 8. Failure modes
 

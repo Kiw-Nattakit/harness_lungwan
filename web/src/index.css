@@ -2208,3 +2208,425 @@ button {
   color: var(--muted);
   opacity: 0.85;
 }
+
+/* ── Knowledge base ─────────────────────────────────────────────────── */
+.kb {
+  width: min(1180px, 100%);
+}
+.kb-body {
+  grid-template-columns: 320px 1fr;
+}
+.kb-list-head {
+  margin-bottom: 8px;
+  gap: 8px;
+}
+.kb-filter {
+  width: 100%;
+  margin-bottom: 8px;
+}
+.kb-item {
+  cursor: pointer;
+}
+.kb-item-open {
+  border-color: var(--blue);
+}
+.kb-head-actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.kb-preview {
+  flex: 1;
+  min-height: 220px;
+  max-height: 420px;
+  overflow-y: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--border-2);
+  border-radius: 8px;
+  background: var(--panel-2);
+  font-size: 12px;
+}
+.kb-content {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.65;
+  min-height: 220px;
+}
+
+.kb {
+  position: relative;
+}
+.kb-drop {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed var(--blue);
+  border-radius: 16px;
+  background: rgba(10, 13, 19, 0.82);
+  color: var(--text);
+  font-size: 13px;
+  /* Let the drop land on the modal itself, not on this overlay. */
+  pointer-events: none;
+}
+.prov-tag-lock {
+  color: var(--yellow);
+  border-color: rgba(245, 181, 68, 0.35);
+  background: rgba(245, 181, 68, 0.08);
+}
+
+/* ── Usage report ───────────────────────────────────────────────────── */
+.us {
+  width: min(1080px, 100%);
+}
+.us-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.us-range {
+  background: var(--panel-2);
+  border: 1px solid var(--border-2);
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 11px;
+  padding: 5px 8px;
+}
+.us-body {
+  padding: 16px 18px 20px;
+  overflow-y: auto;
+  min-height: 0;
+  flex: 1;
+}
+.us-cards {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+.us-card {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel-2);
+  padding: 12px 14px;
+}
+.us-card h3 {
+  margin: 0 0 6px;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-weight: 650;
+}
+.us-big {
+  font-size: 21px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.us-sub {
+  margin-top: 4px;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+.us-io {
+  font-family: var(--mono);
+  font-size: 9.5px;
+}
+.us-unpriced {
+  color: var(--yellow);
+}
+.us-chart-block {
+  margin-top: 18px;
+}
+.us-chart-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.us-chart-head h3,
+.us-table-block h3 {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--text-dim);
+}
+.us-chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 120px;
+  margin-top: 10px;
+  padding: 0 2px;
+  border-bottom: 1px solid var(--border);
+}
+.us-bar {
+  flex: 1;
+  min-width: 2px;
+  border-radius: 3px 3px 0 0;
+  background: linear-gradient(180deg, var(--blue), rgba(79, 140, 255, 0.3));
+  transition: background 120ms ease;
+}
+.us-bar:hover {
+  background: var(--blue);
+}
+.us-bar-empty {
+  background: var(--panel-3);
+}
+.us-tables {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+  margin-top: 18px;
+}
+.us-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 8px;
+  font-size: 11px;
+}
+.us-table th {
+  text-align: left;
+  font-weight: 500;
+  font-size: 9.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  padding: 0 6px 6px;
+  border-bottom: 1px solid var(--border);
+}
+.us-table td {
+  padding: 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  vertical-align: top;
+}
+.us-name {
+  font-size: 11px;
+  font-family: var(--mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 210px;
+}
+.us-name-sub {
+  font-size: 9.5px;
+  color: var(--muted);
+}
+.us-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-family: var(--mono);
+  font-size: 10.5px;
+}
+.us-err {
+  color: var(--red);
+}
+.us-warn {
+  margin-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 10.5px;
+  line-height: 1.55;
+  color: #f0cd90;
+  background: rgba(245, 181, 68, 0.07);
+  border: 1px solid rgba(245, 181, 68, 0.26);
+}
+.us-foot {
+  margin: 16px 0 0;
+  font-size: 9.5px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+@media (max-width: 900px) {
+  .us-tables {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ── Manual price overrides (Settings) ─────────────────────────────── */
+.price-block {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-2);
+  padding: 8px 10px;
+}
+.price-block summary {
+  cursor: pointer;
+  font-size: 10.5px;
+  color: var(--text-dim);
+  list-style: none;
+}
+.price-block summary::marker {
+  content: "";
+}
+.price-block summary::before {
+  content: "▸ ";
+  color: var(--muted);
+}
+.price-block[open] summary::before {
+  content: "▾ ";
+}
+.price-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(4, 40px);
+  gap: 4px;
+  align-items: center;
+  margin-top: 5px;
+}
+.price-grid input {
+  width: 100%;
+  padding: 3px 4px;
+  font-size: 10px;
+  text-align: right;
+  font-family: var(--mono);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  color: var(--text);
+  outline: none;
+}
+.price-grid input:focus {
+  border-color: var(--blue);
+}
+.price-head {
+  margin-top: 9px;
+  font-size: 8.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.price-head span:not(:first-child) {
+  text-align: right;
+}
+.price-id {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  color: var(--text-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── Balance + budget (usage report) ───────────────────────────────── */
+.us-balance {
+  margin-top: 18px;
+}
+.us-balance-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  margin-top: 6px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-2);
+}
+.us-balance-name {
+  font-size: 11px;
+  font-weight: 600;
+  min-width: 96px;
+}
+.us-balance-amount {
+  font-family: var(--mono);
+  font-size: 15px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.us-balance-amount em {
+  margin-left: 5px;
+  font-style: normal;
+  font-size: 9.5px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.us-balance-sub {
+  font-size: 9.5px;
+  color: var(--muted);
+  font-family: var(--mono);
+}
+.us-budget {
+  margin-top: 20px;
+}
+.us-budget-form {
+  display: grid;
+  grid-template-columns: 110px 110px 1fr;
+  gap: 8px;
+  align-items: end;
+  margin-top: 8px;
+}
+.us-budget-bar {
+  margin-top: 10px;
+}
+.us-budget-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+.us-budget-track {
+  height: 7px;
+  border-radius: 999px;
+  background: var(--panel-3);
+  overflow: hidden;
+}
+.us-budget-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 200ms ease;
+}
+.us-budget-ok {
+  background: var(--blue);
+}
+.us-budget-warn {
+  background: var(--yellow);
+}
+.us-budget-over {
+  background: var(--red);
+}
+.us-warn-over {
+  color: #ffc9cd;
+  background: rgba(255, 95, 109, 0.08);
+  border-color: rgba(255, 95, 109, 0.32);
+}
+@media (max-width: 760px) {
+  .us-budget-form {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+/* ── Policy ─────────────────────────────────────────────────────────── */
+.prov-tag-live {
+  color: #a9e8c6;
+  border-color: rgba(53, 208, 127, 0.35);
+  background: rgba(53, 208, 127, 0.08);
+}
+
+/* ── Login screen ───────────────────────────────────────────────────── */
+.login-screen {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg, #0a0d13);
+  padding: 24px;
+}
+.login-box {
+  width: min(380px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 22px 20px;
+  border: 1px solid var(--border-2);
+  border-radius: 16px;
+  background: var(--panel);
+  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.6);
+}
+.login-box .brand {
+  margin-bottom: 4px;
+}

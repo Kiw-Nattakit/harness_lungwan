@@ -85,6 +85,44 @@ export function callerToken(headers: Headers): string | null {
 }
 
 /**
+ * Read the request's JSON body, learn the model, and — for an
+ * OpenAI-compatible streaming request — add `stream_options.include_usage`.
+ *
+ * Providers send no `usage` on a stream unless this flag is present, so without
+ * it the usage report would be blind. A body that is not JSON, or a request that
+ * is not streaming, is forwarded byte-for-byte.
+ */
+export function withStreamUsage(
+  raw: ArrayBuffer,
+  protocol: "openai-completions" | "anthropic-messages",
+  enabled = true,
+): { body: Uint8Array; model: string | null } {
+  const original = new Uint8Array(raw);
+  if (raw.byteLength === 0) return { body: original, model: null };
+
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = JSON.parse(new TextDecoder().decode(raw)) as Record<string, unknown>;
+  } catch {
+    return { body: original, model: null }; // not JSON — forward untouched
+  }
+
+  const model = typeof parsed.model === "string" ? parsed.model : null;
+  if (protocol !== "openai-completions" || parsed.stream !== true || !enabled) {
+    return { body: original, model };
+  }
+
+  const existing =
+    parsed.stream_options && typeof parsed.stream_options === "object"
+      ? (parsed.stream_options as Record<string, unknown>)
+      : {};
+  if (existing.include_usage === true) return { body: original, model };
+
+  parsed.stream_options = { ...existing, include_usage: true };
+  return { body: new TextEncoder().encode(JSON.stringify(parsed)), model };
+}
+
+/**
  * Where a provider's model list lives. Used by the Settings "Test" button.
  * - base `https://api.anthropic.com`      → https://api.anthropic.com/v1/models
  * - base `https://openrouter.ai/api/v1`   → https://openrouter.ai/api/v1/models

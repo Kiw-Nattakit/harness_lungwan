@@ -231,6 +231,7 @@ function closeReason(ev: CloseEvent): string {
   // The server sends a human-readable reason (e.g. after restarting pi to pick
   // up a new model list) — prefer it over a generic guess.
   if (ev.reason) return ev.reason;
+  if (ev.code === 4401) return "ต้องเข้าสู่ระบบใหม่ (session หมดอายุ)";
   return ev.code === 4500 ? "เชื่อมต่อ pi ไม่ได้" : `ปิดการเชื่อมต่อ (${ev.code})`;
 }
 

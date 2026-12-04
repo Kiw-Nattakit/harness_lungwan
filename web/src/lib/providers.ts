@@ -8,12 +8,22 @@
 
 export type ProviderType = "openai-completions" | "anthropic-messages";
 
+export type ModelCost = {
+  /** USD per million tokens. */
+  input: number;
+  output: number;
+  cacheRead?: number;
+  cacheWrite?: number;
+};
+
 export type ProviderModel = {
   id: string;
   name?: string;
   contextWindow?: number;
   maxTokens?: number;
   reasoning?: boolean;
+  /** Manual price override; otherwise the OpenRouter catalogue is used. */
+  cost?: ModelCost;
 };
 
 export type PublicProvider = {
@@ -29,6 +39,8 @@ export type PublicProvider = {
   contextWindow?: number;
   maxTokens?: number;
   supportsImages?: boolean;
+  /** false = do not send stream_options.include_usage (tokens unknown). */
+  streamUsage?: boolean;
 };
 
 export type ChatModelOption = {
@@ -62,6 +74,7 @@ export type ProviderInput = {
   contextWindow?: number;
   maxTokens?: number;
   supportsImages?: boolean;
+  streamUsage?: boolean;
   enabled: boolean;
 };
 
